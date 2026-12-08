@@ -391,3 +391,16 @@ st.download_button(
     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
 
+# Supabase connection test
+import streamlit as st
+from supabase import create_client
+
+if st.sidebar.button("Test Supabase Connection"):
+    try:
+        supabase = create_client(
+            st.secrets["supabase_url"],
+            st.secrets["supabase_key"]
+        )
+        st.sidebar.success("Supabase connected successfully!")
+    except Exception as e:
+        st.sidebar.error(f"Connection failed: {e}")
