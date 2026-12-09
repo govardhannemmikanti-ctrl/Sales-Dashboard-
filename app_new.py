@@ -1,0 +1,96 @@
+
+import streamlit as st
+from supabase import create_client
+
+st.set_page_config(
+    page_title="Flash Sales Dashboard",
+    page_icon="📊",
+    layout="wide"
+)
+
+st.title("📊 Flash Sales Restaurant Dashboard")
+st.write("Secure Login")
+
+# Supabase connection
+supabase = create_client(
+    st.secrets["supabase_url"],
+    st.secrets["supabase_publishable_key"]
+)
+
+# Restore login session
+if (
+    "access_token" in st.session_state
+    and "refresh_token" in st.session_state
+):
+    try:
+        supabase.auth.set_session(
+            st.session_state.access_token,
+            st.session_state.refresh_token
+        )
+    except Exception:
+        st.session_state.clear()
+
+# Login screen
+if "access_token" not in st.session_state:
+
+    with st.form("login_form"):
+        email = st.text_input("Email")
+        password = st.text_input(
+            "Password",
+            type="password"
+        )
+        login = st.form_submit_button("Login")
+
+    if login:
+        try:
+            result = supabase.auth.sign_in_with_password({
+                "email": email,
+                "password": password
+            })
+
+            st.session_state.access_token = (
+                result.session.access_token
+            )
+            st.session_state.refresh_token = (
+                result.session.refresh_token
+            )
+            st.session_state.user_id = result.user.id
+
+            st.rerun()
+
+        except Exception:
+            st.error("Login failed. Check your email and password.")
+
+    st.stop()
+
+# Verify user profile
+try:
+    profile = (
+        supabase.table("profiles")
+        .select("*")
+        .eq("id", st.session_state.user_id)
+        .single()
+        .execute()
+    )
+
+    user_profile = profile.data
+
+    if not user_profile or not user_profile["active"]:
+        st.error("Your account is inactive.")
+        st.stop()
+
+    role = user_profile["role"]
+
+except Exception:
+    st.error("User profile not found. Contact Admin.")
+    st.stop()
+
+st.success("Login successful!")
+st.write("Role:", role)
+st.write("Welcome:", user_profile["full_name"])
+
+if st.button("Logout"):
+    supabase.auth.sign_out()
+    st.session_state.clear()
+    st.rerun()
+              
