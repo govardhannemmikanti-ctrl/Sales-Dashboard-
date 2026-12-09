@@ -14,7 +14,7 @@ st.write("Secure Login")
 # Supabase connection
 supabase = create_client(
     st.secrets["supabase_url"],
-    st.secrets["supabase_publishable_key"]
+    st.secrets["supabase_key"]
 )
 
 # Restore login session
