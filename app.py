@@ -192,3 +192,292 @@ if st.button("Logout"):
     st.session_state.clear()
     st.rerun()
               
+# ==========================================
+# SALES ENTRY AND DAILY / MTD REPORTS
+# ==========================================
+
+import pandas as pd
+from datetime import date
+from zoneinfo import ZoneInfo
+from io import BytesIO
+
+today_india = date.today()
+try:
+    today_india = pd.Timestamp.now(tz="Asia/Kolkata").date()
+except Exception:
+    pass
+
+st.divider()
+st.header("📊 Flash Sales Dashboard")
+
+# Load restaurants
+outlet_result = (
+    supabase.table("restaurants")
+    .select("id,name,daily_apv_enabled,monthly_apv_enabled")
+    .order("name")
+    .execute()
+)
+outlet_rows = outlet_result.data or []
+
+outlet_names = [r["name"] for r in outlet_rows]
+outlet_ids = {r["name"]: r["id"] for r in outlet_rows}
+
+# SALES ENTRY
+if role in ["admin", "manager"]:
+    st.subheader("📝 Daily Sales Entry")
+
+    with st.form("sales_entry_form"):
+        if role == "admin":
+            entry_date = st.date_input("Sales Date", value=today_india)
+        else:
+            entry_date = today_india
+            st.write("Sales Date:", entry_date)
+
+        selected_outlet = st.selectbox("Select Outlet", outlet_names)
+        sale_amount = st.number_input(
+            "Sales Amount (₹)", min_value=0.0, step=100.0
+        )
+        submit_sale = st.form_submit_button("Save Sales")
+
+    if submit_sale:
+        if not selected_outlet:
+            st.error("Please select an outlet.")
+        elif sale_amount <= 0:
+            st.error("Please enter a sales amount greater than zero.")
+        else:
+            sale_record = {
+                "sale_date": str(entry_date),
+                "restaurant_id": outlet_ids[selected_outlet],
+                "amount": sale_amount,
+                "created_by": user_id
+            }
+
+            try:
+                if role == "admin":
+                    supabase.table("sales").upsert(
+                        sale_record,
+                        on_conflict="restaurant_id,sale_date"
+                    ).execute()
+                    st.success("Sales saved successfully!")
+                else:
+                    if entry_date != today_india:
+                        st.error("Managers can enter only today's sales.")
+                    else:
+                        supabase.table("sales").insert(
+                            sale_record
+                        ).execute()
+                        st.success("Today's sales saved successfully!")
+                st.rerun()
+            except Exception as e:
+                st.error("Could not save sales. This outlet may already have an entry for this date.")
+                st.caption(str(e))
+
+# ADMIN DAILY GUEST COUNT
+if role == "admin":
+    st.subheader("👥 Daily Guest Count")
+
+    with st.form("guest_count_form"):
+        guest_date = st.date_input(
+            "Guest Count Date", value=today_india, key="guest_date"
+        )
+        guest_count = st.number_input(
+            "Total Guests (All Outlets)",
+            min_value=0,
+            step=1
+        )
+        save_guests = st.form_submit_button("Save Guest Count")
+
+    if save_guests:
+        try:
+            supabase.table("daily_guests").upsert({
+                "sale_date": str(guest_date),
+                "guest_count": int(guest_count)
+            }, on_conflict="sale_date").execute()
+            st.success("Guest count saved!")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Guest count error: {e}")
+
+# LOAD SALES AND GUEST DATA
+sales_result = supabase.table("sales").select("*").execute()
+sales_records = sales_result.data or []
+
+sales_df = pd.DataFrame(
+    sales_records,
+    columns=["sale_date", "restaurant_id", "amount"]
+)
+
+if not sales_df.empty:
+    sales_df["sale_date"] = pd.to_datetime(
+        sales_df["sale_date"]
+    ).dt.date
+    sales_df["amount"] = pd.to_numeric(
+        sales_df["amount"], errors="coerce"
+    ).fillna(0)
+
+guest_result = supabase.table("daily_guests").select("*").execute()
+guest_records = guest_result.data or []
+guest_df = pd.DataFrame(guest_records)
+
+if not guest_df.empty:
+    guest_df["sale_date"] = pd.to_datetime(
+        guest_df["sale_date"]
+    ).dt.date
+
+# REPORT DATE
+st.divider()
+st.subheader("📅 Sales Reports")
+
+report_date = st.date_input(
+    "Select Report Date",
+    value=today_india,
+    key="report_date"
+)
+
+month_start = report_date.replace(day=1)
+
+# DAILY DATA
+if not sales_df.empty:
+    daily_df = sales_df[
+        sales_df["sale_date"] == report_date
+    ]
+else:
+    daily_df = pd.DataFrame(
+        columns=["sale_date", "restaurant_id", "amount"]
+    )
+
+# MTD DATA: FIRST DAY OF MONTH THROUGH SELECTED DATE
+if not sales_df.empty:
+    mtd_df = sales_df[
+        (sales_df["sale_date"] >= month_start) &
+        (sales_df["sale_date"] <= report_date)
+    ]
+else:
+    mtd_df = pd.DataFrame(
+        columns=["sale_date", "restaurant_id", "amount"]
+    )
+
+# GUEST COUNTS
+daily_guests = 0
+mtd_guests = 0
+
+if not guest_df.empty:
+    daily_guest_rows = guest_df[
+        guest_df["sale_date"] == report_date
+    ]
+    mtd_guest_rows = guest_df[
+        (guest_df["sale_date"] >= month_start) &
+        (guest_df["sale_date"] <= report_date)
+    ]
+
+    if not daily_guest_rows.empty:
+        daily_guests = int(
+            daily_guest_rows["guest_count"].sum()
+        )
+
+    if not mtd_guest_rows.empty:
+        mtd_guests = int(
+            mtd_guest_rows["guest_count"].sum()
+        )
+
+# OUTLET-WISE REPORT
+report_rows = []
+
+for outlet in outlet_rows:
+    outlet_id = outlet["id"]
+
+    daily_sale = daily_df[
+        daily_df["restaurant_id"] == outlet_id
+    ]["amount"].sum()
+
+    mtd_sale = mtd_df[
+        mtd_df["restaurant_id"] == outlet_id
+    ]["amount"].sum()
+
+    daily_apv = (
+        daily_sale / daily_guests
+        if daily_guests > 0 else None
+    )
+
+    mtd_apv = (
+        mtd_sale / mtd_guests
+        if mtd_guests > 0 else None
+    )
+
+    report_rows.append({
+        "Outlet": outlet["name"],
+        "Daily Sales (₹)": round(float(daily_sale), 2),
+        "Daily APV": (
+            round(daily_apv, 2)
+            if outlet["daily_apv_enabled"] and daily_apv is not None
+            else "N/A"
+        ),
+        "MTD Sales (₹)": round(float(mtd_sale), 2),
+        "MTD APV": (
+            round(mtd_apv, 2)
+            if outlet["monthly_apv_enabled"] and mtd_apv is not None
+            else "N/A"
+        )
+    })
+
+report_df = pd.DataFrame(report_rows)
+
+daily_total = float(daily_df["amount"].sum())
+mtd_total = float(mtd_df["amount"].sum())
+
+st.subheader("📆 Daily Sales")
+st.write("Report Date:", report_date)
+st.write("Total Daily Sales: ₹{:,.2f}".format(daily_total))
+st.write("Total Guests:", daily_guests)
+st.write(
+    "Overall Daily APV: ₹{:,.2f}".format(
+        daily_total / daily_guests if daily_guests else 0
+    )
+)
+st.dataframe(report_df[[
+    "Outlet", "Daily Sales (₹)", "Daily APV"
+]], use_container_width=True, hide_index=True)
+
+st.divider()
+st.subheader("📅 Monthly-to-Date Sales")
+st.write(
+    "Period:",
+    month_start.strftime("%d-%m-%Y"),
+    "to",
+    report_date.strftime("%d-%m-%Y")
+)
+st.write("Total MTD Sales: ₹{:,.2f}".format(mtd_total))
+st.write("MTD Guests:", mtd_guests)
+st.write(
+    "Overall MTD APV: ₹{:,.2f}".format(
+        mtd_total / mtd_guests if mtd_guests else 0
+    )
+)
+st.dataframe(report_df[[
+    "Outlet", "MTD Sales (₹)", "MTD APV"
+]], use_container_width=True, hide_index=True)
+
+# DOWNLOAD REPORTS: ADMIN AND MANAGER ONLY
+if role in ["admin", "manager"]:
+    st.subheader("📥 Download Reports")
+
+    excel_buffer = BytesIO()
+
+    with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
+        report_df.to_excel(
+            writer, sheet_name="Outlet Report", index=False
+        )
+        daily_df.to_excel(
+            writer, sheet_name="Daily Sales Data", index=False
+        )
+        mtd_df.to_excel(
+            writer, sheet_name="MTD Sales Data", index=False
+        )
+
+    st.download_button(
+        "Download Excel Report",
+        data=excel_buffer.getvalue(),
+        file_name=f"Flash_Sales_{report_date}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    
