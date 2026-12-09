@@ -249,7 +249,7 @@ if role in ["admin", "manager"]:
                 "sale_date": str(entry_date),
                 "restaurant_id": outlet_ids[selected_outlet],
                 "amount": sale_amount,
-                "created_by": user_id
+                "created_by": st.session_state["user_id"]
             }
 
             try:
