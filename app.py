@@ -85,22 +85,65 @@ except Exception:
     st.error("User profile not found. Contact Admin.")
     st.stop()
 
-# APV SETTINGS
-st.header("APV Settings")
+    
+# OUTLET-WISE APV SETTINGS
+
+st.header("Outlet-wise APV Settings")
 
 try:
-    settings_result = (
-        supabase.table("app_settings")
-        .select("*")
-        .eq("id", 1)
-        .single()
+    result = (
+        supabase.table("restaurants")
+        .select(
+            "id,name,daily_apv_enabled,monthly_apv_enabled"
+        )
+        .order("name")
         .execute()
     )
 
-    settings = settings_result.data
+    restaurants = result.data or []
 
-    daily_apv = settings["daily_apv_enabled"]
-    monthly_apv = settings["monthly_apv_enabled"]
+    if role == "admin":
+        for outlet in restaurants:
+            st.subheader(outlet["name"])
+
+            with st.form(f"apv_{outlet['id']}"):
+                daily_on = st.checkbox(
+                    "Daily APV ON",
+                    value=outlet["daily_apv_enabled"]
+                )
+
+                monthly_on = st.checkbox(
+                    "MTD APV ON",
+                    value=outlet["monthly_apv_enabled"]
+                )
+
+                save = st.form_submit_button(
+                    "Save " + outlet["name"]
+                )
+
+            if save:
+                supabase.table("restaurants").update({
+                    "daily_apv_enabled": daily_on,
+                    "monthly_apv_enabled": monthly_on
+                }).eq("id", outlet["id"]).execute()
+
+                st.success(
+                    outlet["name"] + " settings saved!"
+                )
+                st.rerun()
+
+    else:
+        for outlet in restaurants:
+            st.write(
+                outlet["name"],
+                "| Daily APV:",
+                "ON" if outlet["daily_apv_enabled"] else "OFF",
+                "| MTD APV:",
+                "ON" if outlet["monthly_apv_enabled"] else "OFF"
+            )
+
+except Exception as e:
+    st.error("Unable to load outlet APV settings.")
 
     if role == "admin":
         with st.form("apv_settings_form"):
