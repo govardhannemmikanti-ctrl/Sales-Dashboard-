@@ -85,6 +85,61 @@ except Exception:
     st.error("User profile not found. Contact Admin.")
     st.stop()
 
+# APV SETTINGS
+st.header("APV Settings")
+
+try:
+    settings_result = (
+        supabase.table("app_settings")
+        .select("*")
+        .eq("id", 1)
+        .single()
+        .execute()
+    )
+
+    settings = settings_result.data
+
+    daily_apv = settings["daily_apv_enabled"]
+    monthly_apv = settings["monthly_apv_enabled"]
+
+    if role == "admin":
+        with st.form("apv_settings_form"):
+            new_daily = st.checkbox(
+                "Daily APV ON/OFF",
+                value=daily_apv
+            )
+
+            new_monthly = st.checkbox(
+                "Monthly APV ON/OFF",
+                value=monthly_apv
+            )
+
+            save_apv = st.form_submit_button(
+                "Save APV Settings"
+            )
+
+        if save_apv:
+            supabase.table("app_settings").update({
+                "daily_apv_enabled": new_daily,
+                "monthly_apv_enabled": new_monthly
+            }).eq("id", 1).execute()
+
+            st.success("APV settings saved!")
+            st.rerun()
+
+    else:
+        st.write(
+            "Daily APV:",
+            "ON" if daily_apv else "OFF"
+        )
+        st.write(
+            "Monthly APV:",
+            "ON" if monthly_apv else "OFF"
+        )
+
+except Exception as e:
+    st.error("Unable to load APV settings.")
+                
 st.success("Login successful!")
 st.write("Role:", role)
 st.write("Welcome:", user_profile["full_name"])
