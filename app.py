@@ -481,3 +481,165 @@ if role in ["admin", "manager"]:
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     
+# ==========================================
+# ADMIN-ONLY HISTORICAL EXCEL IMPORT
+# ==========================================
+
+if role == "admin":
+    st.divider()
+    st.header("📤 Historical Excel Sales Import")
+
+    uploaded_excel = st.file_uploader(
+        "Upload Flash Sales Excel Workbook",
+        type=["xlsx"],
+        key="historical_excel_upload"
+    )
+
+    if uploaded_excel is not None:
+        if st.button("Import Historical Sales", key="import_history"):
+            try:
+                file_bytes = uploaded_excel.getvalue()
+
+                excel_file = pd.ExcelFile(BytesIO(file_bytes))
+
+                sheet_name = next(
+                    (
+                        s for s in excel_file.sheet_names
+                        if s.strip().lower() == "daily sales"
+                    ),
+                    None
+                )
+
+                if sheet_name is None:
+                    st.error("Daily Sales sheet not found.")
+                    st.stop()
+
+                excel_df = pd.read_excel(
+                    BytesIO(file_bytes),
+                    sheet_name=sheet_name,
+                    header=None
+                )
+
+                # Load existing outlets
+                db_outlets = supabase.table(
+                    "restaurants"
+                ).select("id,name").execute().data or []
+
+                outlet_map = {
+                    r["name"].strip().casefold(): r["id"]
+                    for r in db_outlets
+                }
+
+                sales_to_import = {}
+                guests_to_import = {}
+                current_date = None
+
+                for _, row in excel_df.iterrows():
+
+                    if len(row) < 3:
+                        continue
+
+                    # Read date from first column
+                    date_value = row.iloc[0]
+
+                    if pd.notna(date_value):
+                        parsed_date = pd.to_datetime(
+                            date_value, errors="coerce"
+                        )
+
+                        if pd.notna(parsed_date):
+                            current_date = parsed_date.date()
+
+                    if current_date is None:
+                        continue
+
+                    outlet_value = row.iloc[1]
+                    amount_value = row.iloc[2]
+
+                    if pd.isna(outlet_value) or pd.isna(amount_value):
+                        continue
+
+                    outlet_name = str(outlet_value).strip()
+                    outlet_key = outlet_name.casefold()
+
+                    # Ignore unwanted rows
+                    if outlet_key in ["total", "dark rider", ""]:
+                        continue
+
+                    amount_text = str(amount_value).replace(",", "").strip()
+
+                    try:
+                        amount = float(amount_text)
+                    except ValueError:
+                        continue
+
+                    if outlet_key == "guest count":
+                        guests_to_import[str(current_date)] = {
+                            "sale_date": str(current_date),
+                            "guest_count": int(amount)
+                        }
+                        continue
+
+                    # Automatically create missing outlets
+                    if outlet_key not in outlet_map:
+                        new_outlet = supabase.table(
+                            "restaurants"
+                        ).insert({
+                            "name": outlet_name,
+                            "is_manager_login": False,
+                            "apv_enabled": True,
+                            "daily_apv_enabled": True,
+                            "monthly_apv_enabled": True
+                        }).execute()
+
+                        if not new_outlet.data:
+                            raise Exception(
+                                "Could not create outlet: " + outlet_name
+                            )
+
+                        outlet_map[outlet_key] = new_outlet.data[0]["id"]
+
+                    outlet_id = outlet_map[outlet_key]
+
+                    sales_to_import[
+                        (str(current_date), outlet_id)
+                    ] = {
+                        "sale_date": str(current_date),
+                        "restaurant_id": outlet_id,
+                        "amount": amount,
+                        "created_by": st.session_state["user_id"]
+                    }
+
+                # Save sales in batches
+                sales_records = list(sales_to_import.values())
+
+                for start in range(0, len(sales_records), 200):
+                    batch = sales_records[start:start + 200]
+
+                    supabase.table("sales").upsert(
+                        batch,
+                        on_conflict="restaurant_id,sale_date"
+                    ).execute()
+
+                # Save guest counts
+                guest_records = list(guests_to_import.values())
+
+                for start in range(0, len(guest_records), 200):
+                    batch = guest_records[start:start + 200]
+
+                    supabase.table("daily_guests").upsert(
+                        batch,
+                        on_conflict="sale_date"
+                    ).execute()
+
+                st.success(
+                    f"Import successful! "
+                    f"{len(sales_records)} sales records and "
+                    f"{len(guest_records)} guest-count records saved."
+                )
+
+                st.rerun()
+
+            except Exception as e:
+                st.error("Excel import failed.")
+                st.caption(str(e))
