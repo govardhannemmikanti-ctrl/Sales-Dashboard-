@@ -481,8 +481,10 @@ if role in ["admin", "manager"]:
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     
+
 # ==========================================
 # ADMIN-ONLY HISTORICAL EXCEL IMPORT
+# NO AUTOMATIC OUTLET CREATION
 # ==========================================
 
 if role == "admin":
@@ -497,6 +499,7 @@ if role == "admin":
 
     if uploaded_excel is not None:
         if st.button("Import Historical Sales", key="import_history"):
+
             try:
                 file_bytes = uploaded_excel.getvalue()
 
@@ -520,18 +523,50 @@ if role == "admin":
                     header=None
                 )
 
-                # Load existing outlets
+                # Excel code to existing Supabase outlet name
+                outlet_mapping = {
+                    "AMC": "AIRPORT",
+                    "ASH": "UTSAH",
+                    "BAK": "PRINCE STREET ICECREAM",
+                    "BH2": "BAHUBALI CAFE",
+                    "BSF": "BSF",
+                    "BUS": "FUNDU CAFE",
+                    "CAV": "KRIPALU CAFE",
+                    "CA3": "CNO-3",
+                    "CN1": "CNO-1",
+                    "CN2": "CNO-2",
+                    "CN3": "CNO-3",
+                    "CN5": "CNO-5",
+                    "CN6": "CNO-6",
+                    "EV1": "EVENTS",
+                    "FUN": "FUNDUSTAN",
+                    "JAP": "JAPANESE CAFE",
+                    "NPA": "BAKES&BITES",
+                    "PRI": "PRINCE STREET COOL JUNCTION",
+                    "SHO": "SHOOTINGS",
+                    "SHS": "SAHAS TOP",
+                    "SOD": "ECOZONE CAFE"
+                }
+
+                # Normalize names for matching
+                def normalize_name(name):
+                    return "".join(
+                        str(name).casefold().split()
+                    ).replace("&", "and").replace("-", "")
+
+                # Load existing Supabase outlets
                 db_outlets = supabase.table(
                     "restaurants"
                 ).select("id,name").execute().data or []
 
                 outlet_map = {
-                    r["name"].strip().casefold(): r["id"]
+                    normalize_name(r["name"]): r["id"]
                     for r in db_outlets
                 }
 
                 sales_to_import = {}
                 guests_to_import = {}
+                missing_outlets = set()
                 current_date = None
 
                 for _, row in excel_df.iterrows():
@@ -539,12 +574,13 @@ if role == "admin":
                     if len(row) < 3:
                         continue
 
-                    # Read date from first column
                     date_value = row.iloc[0]
 
                     if pd.notna(date_value):
                         parsed_date = pd.to_datetime(
-                            date_value, errors="coerce"
+                            date_value,
+                            errors="coerce",
+                            dayfirst=False
                         )
 
                         if pd.notna(parsed_date):
@@ -559,47 +595,43 @@ if role == "admin":
                     if pd.isna(outlet_value) or pd.isna(amount_value):
                         continue
 
-                    outlet_name = str(outlet_value).strip()
-                    outlet_key = outlet_name.casefold()
+                    excel_name = str(outlet_value).strip()
+                    excel_code = excel_name.upper()
 
                     # Ignore unwanted rows
-                    if outlet_key in ["total", "dark rider", ""]:
+                    if excel_code in ["TOTAL", "DARK RIDER"]:
                         continue
 
-                    amount_text = str(amount_value).replace(",", "").strip()
+                    amount_text = str(amount_value).replace(
+                        ",", ""
+                    ).strip()
 
                     try:
                         amount = float(amount_text)
                     except ValueError:
                         continue
 
-                    if outlet_key == "guest count":
+                    # Guest count
+                    if excel_code == "GUEST COUNT":
                         guests_to_import[str(current_date)] = {
                             "sale_date": str(current_date),
                             "guest_count": int(amount)
                         }
                         continue
 
-                    # Automatically create missing outlets
-                    if outlet_key not in outlet_map:
-                        new_outlet = supabase.table(
-                            "restaurants"
-                        ).insert({
-                            "name": outlet_name,
-                            "is_manager_login": False,
-                            "apv_enabled": True,
-                            "daily_apv_enabled": True,
-                            "monthly_apv_enabled": True
-                        }).execute()
+                    # Apply code mapping
+                    final_name = outlet_mapping.get(
+                        excel_code, excel_name
+                    )
 
-                        if not new_outlet.data:
-                            raise Exception(
-                                "Could not create outlet: " + outlet_name
-                            )
+                    normalized = normalize_name(final_name)
 
-                        outlet_map[outlet_key] = new_outlet.data[0]["id"]
+                    # Never create missing outlets automatically
+                    if normalized not in outlet_map:
+                        missing_outlets.add(final_name)
+                        continue
 
-                    outlet_id = outlet_map[outlet_key]
+                    outlet_id = outlet_map[normalized]
 
                     sales_to_import[
                         (str(current_date), outlet_id)
@@ -610,7 +642,25 @@ if role == "admin":
                         "created_by": st.session_state["user_id"]
                     }
 
-                # Save sales in batches
+                # Stop before importing anything if outlets are missing
+                if missing_outlets:
+                    st.error(
+                        "These outlets are missing in Supabase. "
+                        "Please ask Admin to create them first."
+                    )
+
+                    for missing in sorted(missing_outlets):
+                        st.write("•", missing)
+
+                    st.warning(
+                        "No sales or guest counts were imported. "
+                        "Add the missing outlets in Supabase, "
+                        "then upload the workbook again."
+                    )
+
+                    st.stop()
+
+                # Import sales in batches
                 sales_records = list(sales_to_import.values())
 
                 for start in range(0, len(sales_records), 200):
@@ -621,7 +671,7 @@ if role == "admin":
                         on_conflict="restaurant_id,sale_date"
                     ).execute()
 
-                # Save guest counts
+                # Import guest counts
                 guest_records = list(guests_to_import.values())
 
                 for start in range(0, len(guest_records), 200):
@@ -633,9 +683,11 @@ if role == "admin":
                     ).execute()
 
                 st.success(
-                    f"Import successful! "
-                    f"{len(sales_records)} sales records and "
-                    f"{len(guest_records)} guest-count records saved."
+                    "Historical import successful! "
+                    + str(len(sales_records))
+                    + " sales records and "
+                    + str(len(guest_records))
+                    + " guest-count records saved."
                 )
 
                 st.rerun()
@@ -643,3 +695,4 @@ if role == "admin":
             except Exception as e:
                 st.error("Excel import failed.")
                 st.caption(str(e))
+
