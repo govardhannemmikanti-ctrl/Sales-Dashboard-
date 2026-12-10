@@ -191,7 +191,64 @@ if st.button("Logout"):
     supabase.auth.sign_out()
     st.session_state.clear()
     st.rerun()
-              
+
+
+# ==========================================
+# ADMIN CREATE NEW OUTLET
+# ==========================================
+
+if role == "admin":
+    st.divider()
+    st.subheader("➕ Create New Outlet")
+
+    with st.form("create_new_outlet"):
+        new_outlet_name = st.text_input(
+            "New Outlet Name",
+            placeholder="Example: Dark Rider"
+        )
+
+        create_outlet = st.form_submit_button(
+            "Create Outlet"
+        )
+
+    if create_outlet:
+        outlet_name = new_outlet_name.strip()
+
+        if not outlet_name:
+            st.error("Please enter an outlet name.")
+        else:
+            try:
+                existing = supabase.table(
+                    "restaurants"
+                ).select("id,name").execute()
+
+                duplicate = any(
+                    r["name"].strip().casefold()
+                    == outlet_name.casefold()
+                    for r in (existing.data or [])
+                )
+
+                if duplicate:
+                    st.warning("This outlet already exists.")
+                else:
+                    supabase.table("restaurants").insert({
+                        "name": outlet_name,
+                        "is_manager_login": False,
+                        "apv_enabled": True,
+                        "daily_apv_enabled": True,
+                        "monthly_apv_enabled": True
+                    }).execute()
+
+                    st.success(
+                        outlet_name + " created successfully!"
+                    )
+                    st.rerun()
+
+            except Exception as e:
+                st.error("Could not create outlet.")
+                st.caption(str(e))
+                
+
 # ==========================================
 # SALES ENTRY AND DAILY / MTD REPORTS
 # ==========================================
