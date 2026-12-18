@@ -393,7 +393,7 @@ if role in ["admin", "manager"]:
                                         candidates.append(item)
 # If no labelled amount is found, use the last standalone amount
                                     if not candidates:
-                                standalone_amounts = []
+                                    standalone_amounts = []
 
                                 for text_line in extracted_text.splitlines():
                                     match = re.fullmatch(
