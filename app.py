@@ -1,6 +1,9 @@
-
 import streamlit as st
 from supabase import create_client
+import requests
+import re
+from PIL import Image
+from io import BytesIO
 
 st.set_page_config(
     page_title="Flash Sales Dashboard",
@@ -324,13 +327,32 @@ if role in ["admin", "manager"]:
                             "isOverlayRequired": "false",
                             "OCREngine": "2"
                         },
-                        files={
-                            "file": (
-                                uploaded_sales_image.name,
-                                uploaded_sales_image.getvalue(),
-                                uploaded_sales_image.type
-                            )
-                        },
+# Compress image before sending to OCR.space
+image = Image.open(
+    BytesIO(uploaded_sales_image.getvalue())
+)
+
+image = image.convert("RGB")
+image.thumbnail((1600, 1600))
+
+compressed_image = BytesIO()
+
+image.save(
+    compressed_image,
+    format="JPEG",
+    quality=75,
+    optimize=True
+)
+
+compressed_image.seek(0)
+
+files={
+    "file": (
+        "sales_report.jpg",
+        compressed_image.getvalue(),
+        "image/jpeg"
+    )
+},
                         timeout=90
                     )
                     ocr_response.raise_for_status()
