@@ -317,7 +317,7 @@ if role in ["admin", "manager"]:
             st.session_state.pop("sale_amount_prefill", None)
             st.session_state.pop("sales_ocr_text", None)
             st.session_state.pop("sales_ocr_candidates", None)
-                        try:
+                try:
                 with st.spinner("Reading the sales image..."):
 
                     # Compress uploaded image before OCR
