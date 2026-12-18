@@ -424,7 +424,7 @@ if role in ["admin", "manager"]:
                                 candidates.append(standalone_amounts[-1])
 
                         st.session_state["sales_ocr_candidates"] = candidates
-                                     if len(candidates) == 1:
+                        if len(candidates) == 1:
                             st.session_state["sale_amount_prefill"] = candidates[0]["amount"]
                             st.success(
                                 "One possible sales amount was detected. "
