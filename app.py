@@ -372,48 +372,57 @@ if role in ["admin", "manager"]:
                         st.error("No readable text found. Please try another image.")
                     else:
                         st.session_state["sales_ocr_text"] = extracted_text
-                        amount_pattern = re.compile(
+                                                amount_pattern = re.compile(
                             r"(?:net\s+sales|total\s+sales|sales\s+total|"
                             r"grand\s+total|net\s+amount|total\s+amount|"
                             r"amount\s+received|cash\s+sales)"
                             r"[^0-9]{0,25}([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
                             re.IGNORECASE
                         )
+
                         candidates = []
+
                         for text_line in extracted_text.splitlines():
                             match = amount_pattern.search(text_line)
+
                             if match:
-                                amount_value = float(match.group(1).replace(",", ""))
+                                amount_value = float(
+                                    match.group(1).replace(",", "")
+                                )
+
                                 if amount_value > 0:
                                     item = {
                                         "label": text_line.strip(),
                                         "amount": amount_value
                                     }
+
                                     if item not in candidates:
                                         candidates.append(item)
-# If no labelled amount is found, use the last standalone amount
-                                    if not candidates:
-                                    standalone_amounts = []
 
-                                for text_line in extracted_text.splitlines():
-                                    match = re.fullmatch(
-                                        r"\s*(\d[\d,]*\.\d{2})\s*",
-                                        text_line
+                        # Fallback: find the last standalone amount
+                        if not candidates:
+                            standalone_amounts = []
+
+                            for text_line in extracted_text.splitlines():
+                                match = re.fullmatch(
+                                    r"\s*(\d[\d,]*\.\d{2})\s*",
+                                    text_line
+                                )
+
+                                if match:
+                                    amount_value = float(
+                                        match.group(1).replace(",", "")
                                     )
 
-                                    if match:
-                                        amount_value = float(
-                                            match.group(1).replace(",", "")
-                                        )
+                                    if amount_value > 0:
+                                        standalone_amounts.append({
+                                            "label": "Last amount in report: " + text_line.strip(),
+                                            "amount": amount_value
+                                        })
 
-                                        if amount_value > 0:
-                                            standalone_amounts.append({
-                                                "label": "Last amount in report: " + text_line.strip(),
-                                                "amount": amount_value
-                                            })
+                            if standalone_amounts:
+                                candidates.append(standalone_amounts[-1])
 
-                                if standalone_amounts:
-                                    candidates.append(standalone_amounts[-1])
                         st.session_state["sales_ocr_candidates"] = candidates
                                      if len(candidates) == 1:
                             st.session_state["sale_amount_prefill"] = candidates[0]["amount"]
