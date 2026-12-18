@@ -392,9 +392,9 @@ if role in ["admin", "manager"]:
                                     if item not in candidates:
                                         candidates.append(item)
 # If no labelled amount is found, use the last standalone amount
-                            if not candidates:
+                                if not candidates:
                                 standalone_amounts = []
-                                for text_line in extracted_text.splitlines():
+                                    for text_line in extracted_text.splitlines():
         match = re.fullmatch(
             r"\s*(\d[\d,]*\.\d{2})\s*",
             text_line
