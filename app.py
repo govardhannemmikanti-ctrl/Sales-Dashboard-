@@ -392,7 +392,7 @@ if role in ["admin", "manager"]:
                                     if item not in candidates:
                                         candidates.append(item)
 # If no labelled amount is found, use the last standalone amount
-                                if not candidates:
+                                    if not candidates:
                                 standalone_amounts = []
                                     for text_line in extracted_text.splitlines():
         match = re.fullmatch(
@@ -400,21 +400,21 @@ if role in ["admin", "manager"]:
             text_line
         )
 
-            if match:
+                                    if match:
             amount_value = float(
                 match.group(1).replace(",", "")
             )
 
-            if amount_value > 0:
+                                     if amount_value > 0:
                 standalone_amounts.append({
                     "label": "Last amount in report: " + text_line.strip(),
                     "amount": amount_value
                 })
 
-            if standalone_amounts:
+                                     if standalone_amounts:
         candidates.append(standalone_amounts[-1])
                         st.session_state["sales_ocr_candidates"] = candidates
-                        if len(candidates) == 1:
+                                     if len(candidates) == 1:
                             st.session_state["sale_amount_prefill"] = candidates[0]["amount"]
                             st.success(
                                 "One possible sales amount was detected. "
