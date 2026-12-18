@@ -317,8 +317,28 @@ if role in ["admin", "manager"]:
             st.session_state.pop("sale_amount_prefill", None)
             st.session_state.pop("sales_ocr_text", None)
             st.session_state.pop("sales_ocr_candidates", None)
-            try:
+                        try:
                 with st.spinner("Reading the sales image..."):
+
+                    # Compress uploaded image before OCR
+                    image = Image.open(
+                        BytesIO(uploaded_sales_image.getvalue())
+                    )
+
+                    image = image.convert("RGB")
+                    image.thumbnail((1600, 1600))
+
+                    compressed_image = BytesIO()
+
+                    image.save(
+                        compressed_image,
+                        format="JPEG",
+                        quality=75,
+                        optimize=True
+                    )
+
+                    compressed_image.seek(0)
+
                     ocr_response = requests.post(
                         "https://api.ocr.space/parse/image",
                         headers={"apikey": ocr_api_key},
@@ -327,37 +347,18 @@ if role in ["admin", "manager"]:
                             "isOverlayRequired": "false",
                             "OCREngine": "2"
                         },
-# Compress image before sending to OCR.space
-image = Image.open(
-    BytesIO(uploaded_sales_image.getvalue())
-)
-
-image = image.convert("RGB")
-image.thumbnail((1600, 1600))
-
-compressed_image = BytesIO()
-
-image.save(
-    compressed_image,
-    format="JPEG",
-    quality=75,
-    optimize=True
-)
-
-compressed_image.seek(0)
-
-files={
-    "file": (
-        "sales_report.jpg",
-        compressed_image.getvalue(),
-        "image/jpeg"
-    )
-},
+                        files={
+                            "file": (
+                                "sales_report.jpg",
+                                compressed_image.getvalue(),
+                                "image/jpeg"
+                            )
+                        },
                         timeout=90
                     )
-                    ocr_response.raise_for_status()
-                    ocr_data = ocr_response.json()
 
+                ocr_response.raise_for_status()
+                ocr_data = ocr_response.json()
                 if ocr_data.get("IsErroredOnProcessing"):
                     st.error("OCR could not read this image. Try a clearer photo.")
                     st.caption(str(ocr_data.get("ErrorMessage", "Unknown OCR error")))
