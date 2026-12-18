@@ -394,14 +394,13 @@ if role in ["admin", "manager"]:
 # If no labelled amount is found, use the last standalone amount
             if not candidates:
     standalone_amounts = []
-
-    for text_line in extracted_text.splitlines():
+            for text_line in extracted_text.splitlines():
         match = re.fullmatch(
             r"\s*(\d[\d,]*\.\d{2})\s*",
             text_line
         )
 
-        if match:
+            if match:
             amount_value = float(
                 match.group(1).replace(",", "")
             )
@@ -412,7 +411,7 @@ if role in ["admin", "manager"]:
                     "amount": amount_value
                 })
 
-    if standalone_amounts:
+            if standalone_amounts:
         candidates.append(standalone_amounts[-1])
                         st.session_state["sales_ocr_candidates"] = candidates
                         if len(candidates) == 1:
