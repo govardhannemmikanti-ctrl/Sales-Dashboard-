@@ -372,7 +372,7 @@ if role in ["admin", "manager"]:
                         st.error("No readable text found. Please try another image.")
                     else:
                         st.session_state["sales_ocr_text"] = extracted_text
-                                                amount_pattern = re.compile(
+                        amount_pattern = re.compile(
                             r"(?:net\s+sales|total\s+sales|sales\s+total|"
                             r"grand\s+total|net\s+amount|total\s+amount|"
                             r"amount\s+received|cash\s+sales)"
