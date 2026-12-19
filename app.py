@@ -529,8 +529,11 @@ if role in ["admin", "manager"]:
                 st.error("Image reading failed.")
                 st.caption(str(e))
 
-    ocr_candidates = st.session_state.get("sales_ocr_candidates", [])
-    if len(ocr_candidates) > 1:
+        ocr_candidates = st.session_state.get(
+        "sales_ocr_candidates", []
+    )
+
+    if ocr_candidates:
         candidate_index = st.selectbox(
             "Select the correct sales amount",
             options=list(range(len(ocr_candidates))),
@@ -542,12 +545,27 @@ if role in ["admin", "manager"]:
             ),
             key="sales_ocr_candidate_choice"
         )
+
         if st.button("Use Selected Amount", key="use_ocr_amount"):
+            selected_candidate = ocr_candidates[candidate_index]
+
+            st.session_state["sale_amount_prefill"] = (
+                selected_candidate["amount"]
+            )
+
+            st.session_state["sale_outlet_prefill"] = (
+                selected_candidate["outlet_name"]
+            )
+
+            st.session_state["sales_outlet_select"] = (
+                selected_candidate["outlet_name"]
+            )
+
             st.session_state["sales_entry_version"] = (
                 st.session_state.get("sales_entry_version", 0) + 1
             )
-            st.session_state["sale_amount_prefill"] = ocr_candidates[candidate_index]["amount"]
-            st.success("Amount copied to Sales Amount. Please verify before saving.")
+
+            st.success("Outlet and amount selected. Please verify before saving.")
             st.rerun()
 
     if st.session_state.get("sales_ocr_text"):
@@ -568,10 +586,22 @@ if role in ["admin", "manager"]:
             entry_date = today_india
             st.write("Sales Date:", entry_date)
 
-        if role == "admin":
+                if role == "admin":
+            default_outlet = st.session_state.get(
+                "sale_outlet_prefill"
+            )
+
+            default_index = (
+                outlet_names.index(default_outlet)
+                if default_outlet in outlet_names
+                else 0
+            )
+
             selected_outlet = st.selectbox(
                 "Select Outlet",
-                outlet_names
+                outlet_names,
+                index=default_index,
+                key="sales_outlet_select"
             )
         else:
             manager_restaurant_id = user_profile.get("restaurant_id")
@@ -633,6 +663,7 @@ if role in ["admin", "manager"]:
                     st.session_state.get("sales_entry_version", 0) + 1
                 )
                 st.session_state.pop("sale_amount_prefill", None)
+                st.session_state.pop("sale_outlet_prefill", None)
                 st.session_state.pop("sales_ocr_text", None)
                 st.session_state.pop("sales_ocr_candidates", None)
                 st.rerun()
