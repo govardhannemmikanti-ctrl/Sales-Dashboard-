@@ -394,7 +394,7 @@ if role in ["admin", "manager"]:
                             "SHO": ["Shootings"],
                             "SHS": ["Sahas Top"],
                             "SOD": ["Ecozone Cafe", "Ecozone"],
-                            "EV1": ["Events", "Event"]
+                            "EV1": ["Events", "Events"],
                             "BUT": ["Butterfly Garden"],
                             "GLO": ["Glow Garden"],
                             "SUN": ["Sunfountain"],
