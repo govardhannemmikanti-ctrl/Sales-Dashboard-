@@ -372,74 +372,156 @@ if role in ["admin", "manager"]:
                         st.error("No readable text found. Please try another image.")
                     else:
                         st.session_state["sales_ocr_text"] = extracted_text
-                        amount_pattern = re.compile(
-                            r"(?:net\s+sales|total\s+sales|sales\s+total|"
-                            r"grand\s+total|net\s+amount|total\s+amount|"
-                            r"amount\s+received|cash\s+sales)"
-                            r"[^0-9]{0,25}([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+     
+                        # Outlet code to outlet name mapping
+                        outlet_code_map = {
+                            "AMC": ["Airport"],
+                            "ASH": ["Utsah", "Ustah"],
+                            "BAK": ["Prince Street Icecream", "Princes Street Icecream"],
+                            "BH2": ["Bahubali Cafe"],
+                            "BSF": ["BSF"],
+                            "BUS": ["Fundoo Cafe"],
+                            "CAV": ["Kripalu Cafe"],
+                            "CN1": ["CNO-1"],
+                            "CN2": ["CNO-2"],
+                            "CN3": ["CNO-3"],
+                            "CN5": ["CNO-5"],
+                            "CN6": ["CNO-6"],
+                            "FUN": ["Fundustan"],
+                            "JAP": ["Japanese Cafe"],
+                            "NPA": ["Bakes&Bites", "Bakes & Bites"],
+                            "PRI": ["Prince Street Cool Junction"],
+                            "SHO": ["Shootings"],
+                            "SHS": ["Sahas Top"],
+                            "SOD": ["Ecozone Cafe", "Ecozone"],
+                            "EV1": ["Events", "Event"]
+                            "BUT": ["Butterfly Garden"],
+                            "GLO": ["Glow Garden"],
+                            "SUN": ["Sunfountain"],
+                        }
+
+                        # Include uncertain codes to preserve reading order.
+                        code_pattern = re.compile(
+                            r"^\s*(AMC|ASH|BAK|BH2|BSF|BUS|BUT|CAV|"
+                            r"CN1|CN2|CN3|CN5|CN6|FUN|GLO|JAP|"
+                            r"NPA|PRI|SHO|SHS|SOD|SUN|EV1)\s*$",
                             re.IGNORECASE
                         )
 
-                        candidates = []
+                        amount_line_pattern = re.compile(
+                            r"^\s*(\d[\d,.]*)\s*$"
+                        )
 
-                        for text_line in extracted_text.splitlines():
-                            match = amount_pattern.search(text_line)
+                        report_codes = []
+                        report_amounts = []
 
-                            if match:
-                                amount_value = float(
-                                    match.group(1).replace(",", "")
+                        for line in extracted_text.splitlines():
+                            code_match = code_pattern.fullmatch(line)
+
+                            if code_match:
+                                report_codes.append(
+                                    code_match.group(1).upper()
                                 )
+                                continue
 
-                                if amount_value > 0:
-                                    item = {
-                                        "label": text_line.strip(),
-                                        "amount": amount_value
-                                    }
+                            amount_match = amount_line_pattern.fullmatch(line)
 
-                                    if item not in candidates:
-                                        candidates.append(item)
+                            if amount_match:
+                                raw_amount = amount_match.group(1)
 
-                        # Fallback: find the last standalone amount
-                        if not candidates:
-                            standalone_amounts = []
-
-                            for text_line in extracted_text.splitlines():
-                                match = re.fullmatch(
-                                    r"\s*(\d[\d,]*\.\d{2})\s*",
-                                    text_line
-                                )
-
-                                if match:
-                                    amount_value = float(
-                                        match.group(1).replace(",", "")
+                                # Handle OCR errors such as 20.561.90
+                                if raw_amount.count(".") > 1:
+                                    parts = raw_amount.split(".")
+                                    raw_amount = (
+                                        "".join(parts[:-1]) + "." + parts[-1]
                                     )
+                                else:
+                                    raw_amount = raw_amount.replace(",", "")
+
+                                try:
+                                    amount_value = float(raw_amount)
 
                                     if amount_value > 0:
-                                        standalone_amounts.append({
-                                            "label": "Last amount in report: " + text_line.strip(),
-                                            "amount": amount_value
-                                        })
+                                        report_amounts.append(amount_value)
+                                except ValueError:
+                                    pass
 
-                            if standalone_amounts:
-                                candidates.append(standalone_amounts[-1])
+                        candidates = []
+
+                        if role == "manager":
+                            manager_restaurant_id = user_profile.get(
+                                "restaurant_id"
+                            )
+
+                            manager_outlet = next(
+                                (
+                                    outlet for outlet in outlet_rows
+                                    if str(outlet["id"]) ==
+                                    str(manager_restaurant_id)
+                                ),
+                                None
+                            )
+
+                            if manager_outlet:
+                                def normalize_name(value):
+                                    return re.sub(
+                                        r"[^a-z0-9]",
+                                        "",
+                                        str(value).lower()
+                                    )
+
+                                manager_name = normalize_name(
+                                    manager_outlet["name"]
+                                )
+
+                                matched_amount = None
+                                matched_code = None
+
+                                # Pair codes and amounts in OCR reading order.
+                                for code, amount in zip(
+                                    report_codes,
+                                    report_amounts
+                                ):
+                                    possible_names = outlet_code_map.get(code, [])
+
+                                    if any(
+                                        normalize_name(name) == manager_name
+                                        for name in possible_names
+                                    ):
+                                        matched_amount = amount
+                                        matched_code = code
+                                        break
+
+                                if matched_amount is not None:
+                                    candidates.append({
+                                        "label": (
+                                            "Outlet code: " + matched_code
+                                            + " — " + manager_outlet["name"]
+                                        ),
+                                        "amount": matched_amount
+                                    })
+
+                                    st.session_state[
+                                        "sale_amount_prefill"
+                                    ] = matched_amount
+
+                                    st.success(
+                                        "Matched your assigned outlet: "
+                                        + matched_code
+                                        + ". Please verify the amount."
+                                    )
+                                else:
+                                    st.session_state.pop(
+                                        "sale_amount_prefill", None
+                                    )
+                                    st.warning(
+                                        "Your outlet could not be matched "
+                                        "confidently. Please enter the amount "
+                                        "manually."
+                                    )
 
                         st.session_state["sales_ocr_candidates"] = candidates
-                        if len(candidates) == 1:
-                            st.session_state["sale_amount_prefill"] = candidates[0]["amount"]
-                            st.success(
-                                "One possible sales amount was detected. "
-                                "Please verify it in the Sales Amount field below."
-                            )
-                        elif len(candidates) > 1:
-                            st.info(
-                                "More than one possible amount was found. "
-                                "Choose the correct sales total below."
-                            )
-                        else:
-                            st.warning(
-                                "Text was read, but no clearly labelled sales amount "
-                                "was detected. Please enter the amount manually."
-                            )
+  
             except requests.RequestException as e:
                 st.error("Could not connect to the OCR service. Please try again.")
                 st.caption(str(e))
@@ -486,7 +568,30 @@ if role in ["admin", "manager"]:
             entry_date = today_india
             st.write("Sales Date:", entry_date)
 
-        selected_outlet = st.selectbox("Select Outlet", outlet_names)
+        if role == "admin":
+            selected_outlet = st.selectbox(
+                "Select Outlet",
+                outlet_names
+            )
+        else:
+            manager_restaurant_id = user_profile.get("restaurant_id")
+
+            manager_outlet = next(
+                (
+                    outlet for outlet in outlet_rows
+                    if str(outlet["id"]) == str(manager_restaurant_id)
+                ),
+                None
+            )
+
+            if not manager_outlet:
+                st.error("Your assigned outlet was not found. Contact Admin.")
+                st.stop()
+
+            selected_outlet = st.selectbox(
+                "Assigned Outlet",
+                [manager_outlet["name"]]
+            )
         sale_amount = st.number_input(
             "Sales Amount (₹)",
             min_value=0.0,
