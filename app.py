@@ -586,7 +586,7 @@ if role in ["admin", "manager"]:
             entry_date = today_india
             st.write("Sales Date:", entry_date)
 
-         if role == "admin":
+        if role == "admin":
             default_outlet = st.session_state.get(
                 "sale_outlet_prefill"
             )
