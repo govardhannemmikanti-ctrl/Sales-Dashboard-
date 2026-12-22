@@ -224,18 +224,39 @@ if active_incharge:
             .limit(500)
             .execute().data or []
         )
-        own_df = pd.DataFrame(history_rows)
+        
+        own_df = pd.DataFrame(
+            history_rows,
+            columns=["sale_date", "sales_amount", "pax"]
+        )
+
+        mtd_df = pd.DataFrame(
+            own_rows,
+            columns=["sale_date", "sales_amount", "pax"]
+        )
+
         if not own_df.empty:
-            own_df["sale_date"] = pd.to_datetime(own_df["sale_date"]).dt.date
-            mtd_df = pd.DataFrame(own_rows)
-            if not mtd_df.empty:
-                mtd_df["sale_date"] = pd.to_datetime(mtd_df["sale_date"]).dt.date
-            mtd_sale = float(mtd_df["sales_amount"].sum())
-            mtd_pax = int(mtd_df["pax"].sum())
-            st.metric("MTD Sales", f"₹{mtd_sale:,.2f}")
-            st.metric("MTD PAX", f"{mtd_pax:,}")
-            st.metric("MTD APC", f"₹{mtd_sale/mtd_pax:,.2f}" if mtd_pax else "—")
-            st.dataframe(own_df, use_container_width=True, hide_index=True)
+            own_df["sale_date"] = pd.to_datetime(
+                own_df["sale_date"]
+            ).dt.date
+
+        if not mtd_df.empty:
+            mtd_df["sale_date"] = pd.to_datetime(
+                mtd_df["sale_date"]
+            ).dt.date
+
+        mtd_sale = float(mtd_df["sales_amount"].sum())
+        mtd_pax = int(mtd_df["pax"].sum())
+
+        st.metric("MTD Sales", f"₹{mtd_sale:,.2f}")
+        st.metric("MTD PAX", f"{mtd_pax:,}")
+        st.metric(
+            "MTD APC",
+            f"₹{mtd_sale/mtd_pax:,.2f}" if mtd_pax else "—"
+        )
+
+        st.dataframe(own_df, use_container_width=True, hide_index=True)
+
             own_buffer = BytesIO()
             with pd.ExcelWriter(own_buffer, engine="openpyxl") as writer:
                 own_df.to_excel(writer, sheet_name="My Daily Sales", index=False)
