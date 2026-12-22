@@ -255,18 +255,31 @@ if active_incharge:
             f"₹{mtd_sale/mtd_pax:,.2f}" if mtd_pax else "—"
         )
 
-        st.dataframe(own_df, use_container_width=True, hide_index=True)
+        st.dataframe(
+            own_df,
+            use_container_width=True,
+            hide_index=True
+        )
 
-            own_buffer = BytesIO()
-            with pd.ExcelWriter(own_buffer, engine="openpyxl") as writer:
-                own_df.to_excel(writer, sheet_name="My Daily Sales", index=False)
-            st.download_button(
-                "📥 Download My Sales Report",
-                data=own_buffer.getvalue(),
-                file_name=f"Eureka_Incharge_Sales_{today_eureka}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="eureka_incharge_download"
+        own_buffer = BytesIO()
+        with pd.ExcelWriter(
+            own_buffer,
+            engine="openpyxl"
+        ) as writer:
+            own_df.to_excel(
+                writer,
+                sheet_name="My Daily Sales",
+                index=False
             )
+
+        st.download_button(
+            "📥 Download My Sales Report",
+            data=own_buffer.getvalue(),
+            file_name=f"Eureka_Incharge_Sales_{today_eureka}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="eureka_incharge_download"
+        )
+
     except Exception as e:
         st.error("Eureka incharge entry is not ready. Ask Admin to run the Eureka SQL setup.")
         st.caption(str(e))
